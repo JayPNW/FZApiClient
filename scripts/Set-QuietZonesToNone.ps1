@@ -8,18 +8,23 @@
     Run it with -WhatIf first to see what it would send.
 
 .PARAMETER ApiKey
-    Your fangbreaker.zone API key. Defaults to the FZ_API_KEY environment variable.
+    Your fangbreaker.zone API key. Defaults to the contents of .local\apikey.txt at the repo root,
+    then to the FZ_API_KEY environment variable.
+
+.PARAMETER WaitForReset
+    Wait until 12:02 AM Pacific time (just after the bonus day rolls over at midnight Pacific) before reporting.
 
 .EXAMPLE
-    .\Set-QuietZonesToNone.ps1 -WhatIf
+    .\scripts\Set-QuietZonesToNone.ps1 -WhatIf
 
 .EXAMPLE
-    $env:FZ_API_KEY = '...'; .\Set-QuietZonesToNone.ps1
+    .\scripts\Set-QuietZonesToNone.ps1 -WaitForReset
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [string] $ApiKey = $env:FZ_API_KEY,
-    [string] $BaseUrl = 'https://fangbreaker.zone'
+    [string] $ApiKey,
+    [string] $BaseUrl = 'https://fangbreaker.zone',
+    [switch] $WaitForReset
 )
 
 $ErrorActionPreference = 'Stop'
@@ -97,8 +102,19 @@ $Zones = @(
     'Proving Grounds: The Mastery of Weaponry'
 )
 
+$ApiKeyPath = Join-Path $PSScriptRoot '..\.local\apikey.txt'
+if (-not $ApiKey -and (Test-Path $ApiKeyPath)) { $ApiKey = (Get-Content $ApiKeyPath -Raw).Trim() }
+if (-not $ApiKey) { $ApiKey = $env:FZ_API_KEY }
 if (-not $ApiKey -and -not $WhatIfPreference) {
-    throw 'No API key. Pass -ApiKey or set $env:FZ_API_KEY (or use -WhatIf for a dry run).'
+    throw "No API key. Put it in $ApiKeyPath, pass -ApiKey, or set `$env:FZ_API_KEY (or use -WhatIf for a dry run)."
+}
+
+if ($WaitForReset) {
+    $pacific = [TimeZoneInfo]::FindSystemTimeZoneById('Pacific Standard Time')
+    $now = [TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $pacific)
+    $target = $now.Date.AddDays(1).AddMinutes(2)
+    Write-Host "Waiting until $($target.ToString('yyyy-MM-dd HH:mm')) Pacific..."
+    Start-Sleep -Milliseconds ($target - $now).TotalMilliseconds
 }
 
 $today = Invoke-RestMethod -Uri "$BaseUrl/api/servers/$ServerSlug/bonuses/today"
